@@ -1,0 +1,58 @@
+name: JMeter Performance Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  JMETER_VERSION: "5.6.3"
+
+jobs:
+  performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Pytest
+        run: pip install pytest
+
+      - name: Unit test the KPI checker
+        run: pytest -v
+
+      - name: Install Apache JMeter
+        run: |
+          curl -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" -o jmeter.tgz
+          tar -xzf jmeter.tgz
+          echo "$PWD/apache-jmeter-${JMETER_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Run load test
+        run: |
+          mkdir -p results
+          jmeter -n -t load-test-plan.jmx -l results/results.jtl
+
+      - name: Enforce KPI thresholds
+        run: python check_results.py results/results.jtl --summary results/kpi-summary.md
+
+      - name: Upload performance results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmeter-results
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 7
